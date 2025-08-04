@@ -1,0 +1,35 @@
+{
+  "expo": {
+    "name": "lta-bus-finals-ios",
+    "slug": "snack-c757a76c-92a2-420e-8cd3-7f22261b55a4",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "light",
+    "newArchEnabled": true,
+    "splash": {
+      "image": "./assets/splash-icon.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#ffffff"
+    },
+    "ios": {
+      "supportsTablet": true
+    },
+    "android": {
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#ffffff"
+      },
+      "edgeToEdgeEnabled": true,
+      "package": "com.jesmond23.snackc757a76c92a2420e8cd37f22261b55a4"
+    },
+    "web": {
+      "favicon": "./assets/favicon.png"
+    },
+    "extra": {
+      "eas": {
+        "projectId": "61ef0dfa-54ef-45a3-9920-7ecffac2873e"
+      }
+    }
+  }
+}
