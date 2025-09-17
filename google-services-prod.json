@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "947137562329",
+    "project_id": "bus-app-dev-3c66f",
+    "storage_bucket": "bus-app-dev-3c66f.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:947137562329:android:7dd2e646e451026ce260c8",
+        "android_client_info": {
+          "package_name": "com.jesmond23.sgbusnow"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDC7LNi4-O2iez2oF7ps_Uj-Z5HVJqA3ME"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

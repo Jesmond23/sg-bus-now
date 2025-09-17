@@ -1,4 +1,4 @@
-package com.jesmond23.snackc757a76c92a2420e8cd37f22261b55a4
+package com.jesmond23.sgbusnow
 
 import android.app.Application
 import android.content.res.Configuration
@@ -24,7 +24,7 @@ class MainApplication : Application(), ReactApplication {
           override fun getPackages(): List<ReactPackage> {
             val packages = PackageList(this).packages
             // Packages that cannot be autolinked yet can be added manually here, for example:
-            // packages.add(MyReactNativePackage())
+            // packages.add(new MyReactNativePackage());
             return packages
           }
 

@@ -1,0 +1,29 @@
+# Ignore local dev artifacts
+node_modules/
+.expo/
+.expo-shared/
+.git/
+.vscode/
+.i
+*.log
+.DS_Store
+Thumbs.db
+
+# Ignore documentation and unrelated assets
+screenshots/
+docs/
+
+# ✅ DO NOT exclude android/ or ios/ if you are using bare workflow
+
+# ⚠️ Keep android/ if you're using `npx expo run:android`
+# ⚠️ Keep *.mp4 ONLY if you are not using them in the app
+
+# If you need assets like loading-bus.mp4, DO NOT exclude this:
+# *.mp4
+
+# ✅ Make sure these files are INCLUDED:
+!app.json
+!app.config.js
+!index.js
+!assets/
+

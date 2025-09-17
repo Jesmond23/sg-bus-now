@@ -1,4 +1,4 @@
-package com.jesmond23.snackc757a76c92a2420e8cd37f22261b55a4
+package com.jesmond23.sgbusnow
 
 import android.os.Build
 import android.os.Bundle

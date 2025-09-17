@@ -12,7 +12,7 @@ import { findNodeHandle } from 'react-native';
 
 import {useTheme} from './ThemeContext';
 
-import { scheduleNotification } from './Notifications';
+
 
 import DonationModal from './DonationModal';
 const heartIcon = require('./assets/icons/hearts.png');
@@ -32,8 +32,6 @@ import { Picker } from '@react-native-picker/picker';
 //Save state of pin point display
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
-//Push notifications
-import { registerForPushNotificationsAsync } from './Notifications';
 
 //Search bar
 import Autocomplete from 'react-native-autocomplete-input';
@@ -79,7 +77,7 @@ const loadRouteGeoJSON = async () => {
     console.log("🚌 Available routes in GeoJSON:", availableRoutes);
     
     cachedRouteGeoJSON = data;
-    console.log("✅ Loaded GeoJSON:", data.features?.length);
+    console.log("Loaded GeoJSON:", data.features?.length);
   }
   return cachedRouteGeoJSON;
 };
@@ -300,36 +298,16 @@ const fetchBusRoute = async (serviceNo) => {
   }
 };
 
-
-// const fetchBusRoute = async (serviceNo) => {
-//   try {
-//     // Only load the full route file once
-//     if (!cachedRoutes) {
-//       const response = await fetch(ROUTES_JSON_URL);
-//       const data = await response.json();
-//       cachedRoutes = data;
-//       console.log("📦 Cached bus routes loaded:", cachedRoutes.length);
-//     }
-
-//     // Filter by service number
-//     const matchingRoutes = cachedRoutes
-//       .filter(r => r.ServiceNo === serviceNo)
-//       .sort((a, b) => a.StopSequence - b.StopSequence);
-
-//     return matchingRoutes;
-//   } catch (err) {
-//     console.error("❌ Failed to fetch cached route for", serviceNo, err);
-//     return [];
-//   }
-// };
-
 import pinOffIcon from './assets/pin-off.png';
 import pinOnIcon from './assets/pin-on.png';
 
-import { 
-  cancelNotification, 
-  testNotification  // Add this import
-} from './Notifications'; // Adjust path as needed
+import {
+  scheduleNotification,
+  cancelNotification,
+  registerForPushNotificationsAsync,
+  ensureExactAlarmEnabled,
+  openBatteryOptimizationSettings,
+} from './Notifications'; // <-- adjust path if needed
 
 export default function HomeScreen() {
   const [busArrival, setBusArrival] = useState([]);
@@ -349,163 +327,118 @@ const [mapRegion, setMapRegion] = useState(null);
 const [shouldScrollToSelectedStop, setShouldScrollToSelectedStop] = useState(false);
 const [flatListReady, setFlatListReady] = useState(false);
 
+
 useEffect(() => {
-  const setupNotifications = async () => {
+  (async () => {
     await registerForPushNotificationsAsync();
-    
-    // Ensure channel is created
-    if (Platform.OS === 'android') {
-      await Notifications.setNotificationChannelAsync('bus-alerts', {
-        name: 'Bus Alerts',
-        importance: Notifications.AndroidImportance.HIGH,
-        sound: 'default',
-        vibrationPattern: [0, 250, 250, 250],
-        lightColor: '#FF231F7C',
-      });
-    }
-  };
-  
-  setupNotifications();
+    await ensureExactAlarmEnabled();           // brings up “Alarms & reminders”
+    await openBatteryOptimizationSettings();   // ask user to set “Not optimized/Unrestricted”
+  })();
 }, []);
-
-useEffect(() => {
-  let lastScheduledTime = 0; // Move this here
-  
-  // Handle notifications when app is in foreground
-  const subscription1 = Notifications.addNotificationReceivedListener(notification => {
-    console.log('📨 Notification received:', notification);
+// useEffect(() => {
+//   // ✅ FIXED: Only handle notifications when they're actually triggered
+//   const subscription1 = Notifications.addNotificationReceivedListener(notification => {
+//     console.log('📨 Notification properly triggered at scheduled time:', notification);
     
-    const now = Date.now();
-    if (now - lastScheduledTime < 3000) {
-      console.log("⚠️ Suppressing early trigger popup");
-      return;
-    }
+//     // This will only fire when the notification is supposed to trigger,
+//     // not when it's scheduled
+//     const { title, body } = notification.request.content;
+    
+//     // Optional: Only show alert if app is in foreground
+//     // The system will handle background notifications automatically
+//     Alert.alert(title || "Bus Reminder", body || "");
+//   });
 
-    const { title, body } = notification.request.content;
-    Alert.alert(title || "Bus Reminder", body || "");
-  });
+//   // Handle notification responses (when user taps notification)
+//   const subscription2 = Notifications.addNotificationResponseReceivedListener(response => {
+//     console.log('👆 Notification tapped:', response);
+//     // Handle what happens when user taps the notification
+//   });
 
-  // Handle notification responses (when user taps notification)
-  const subscription2 = Notifications.addNotificationResponseReceivedListener(response => {
-    console.log('👆 Notification tapped:', response);
-  });
-
-  return () => {
-    subscription1.remove();
-    subscription2.remove();
-  };
-}, []);
+//   return () => {
+//     subscription1.remove();
+//     subscription2.remove();
+//   };
+// }, []);
 
 //Alert for bus arrival
 const [activeReminders, setActiveReminders] = useState({});
+const toggleReminder = async (bus) => {
+ const reminderKey = `${bus.ServiceNo}-${selectedStop?.BusStopCode}-${bus.EstimatedArrival}`;
 
 
-const toggleReminder = (bus) => {
-  const arrivalTime = bus.EstimatedArrival;
-  if (!arrivalTime) return;
-
-  if (activeReminders[arrivalTime]) {
-    // Remove reminder (optional: cancel scheduled one if you implement cancellation)
-    const updated = { ...activeReminders };
-    delete updated[arrivalTime];
-    setActiveReminders(updated);
-  } else {
-    scheduleNotification(bus);
-    setActiveReminders({
-      ...activeReminders,
-      [arrivalTime]: true,
+  if (activeReminders[reminderKey]?.id) {
+    await cancelNotification(activeReminders[reminderKey].id);
+    setActiveReminders(prev => {
+      const updated = { ...prev };
+      delete updated[reminderKey];
+      return updated;
     });
+  } else {
+    const id = await scheduleNotification({
+      ...bus,
+      ServiceNo: bus.ServiceNo || '',
+      StopDescription: selectedStop?.Description || '',
+    });
+
+    if (id) {
+      setActiveReminders(prev => ({
+        ...prev,
+        [reminderKey]: { id, bus },
+      }));
+    }
   }
 };
 
- const renderBusArrival = (
-    bus,
-    label = '',
-    isClickable = false,
-    onPress,
-    textColor = 'black',
-    darkMode = false
-  ) => {
-    if (!bus) return null;
+const renderBusArrival = (
+  bus,
+  label = '',
+  isClickable = false,
+  onPress,
+  textColor = 'black',
+  darkMode = false
+) => {
+  if (!bus) return null;
 
-    const loadColor = getBorderColor(bus.Load);
-
-    const content = (
-      <View style={[
-        styles.busSegment,
-        {
-          borderColor: loadColor,
-          backgroundColor: darkMode ? '#2a2326' : 'white',
-        },
-      ]}>
-        <Text style={[styles.timeLabel, { color: textColor }]}>{label}</Text>
-        <BusIcon type={bus.Type} load={bus.Load} />
-        <Text style={[styles.timing, { color: textColor }]}>
-          {getMinutesFromNow(bus.EstimatedArrival)} min
-        </Text>
-
-     <Ionicons
-  name={activeReminders[bus.EstimatedArrival]?.id ? 'notifications' : 'notifications-outline'}
-  size={20}
-  color={activeReminders[bus.EstimatedArrival]?.id ? 'gold' : textColor}
-  onPress={async () => {
-    const arrivalKey = bus.EstimatedArrival;
-
-    if (activeReminders[arrivalKey]?.id) {
-      await cancelNotification(activeReminders[arrivalKey].id);
-      setActiveReminders(prev => {
-        const updated = { ...prev };
-        delete updated[arrivalKey];
-        return updated;
-      });
-    } else {
-      const id = await scheduleNotification({
-        ...bus,
-        ServiceNo: bus.ServiceNo || '',
-        StopDescription: selectedStop?.Description || '',
-      });
-
-      if (id) {
-        setActiveReminders(prev => ({
-          ...prev,
-          [arrivalKey]: { id, bus },
-        }));
-      }
-    }
-  }}
-  style={{ marginTop: 4 }}
-/>
+  const loadColor = getBorderColor(bus.Load);
+ const reminderKey = `${bus.ServiceNo}-${selectedStop?.BusStopCode}-${bus.EstimatedArrival}`;
 
 
+  const content = (
+    <View style={[
+      styles.busSegment,
+      {
+        borderColor: loadColor,
+        backgroundColor: darkMode ? '#2a2326' : 'white',
+      },
+    ]}>
+      <Text style={[styles.timeLabel, { color: textColor }]}>{label}</Text>
+      <BusIcon type={bus.Type} load={bus.Load} />
+      <Text style={[styles.timing, { color: textColor }]}>
+        {getMinutesFromNow(bus.EstimatedArrival)} min
+      </Text>
 
-        <View style={{
-          width: '60%',
-          height: 6,
-          backgroundColor: '#ccc',
-          borderRadius: 4,
-          marginTop: 2,
-          marginBottom: 4,
-          alignSelf: 'center',
-          overflow: 'hidden',
-        }}>
-          <View style={{
-            width: getLoadWidth(bus.Load),
-            height: '100%',
-            backgroundColor: loadColor,
-            borderRadius: 4,
-          }} />
-        </View>
+      <Ionicons
+        name={activeReminders[reminderKey]?.id ? 'notifications' : 'notifications-outline'}
+        color={activeReminders[reminderKey]?.id ? 'gold' : textColor}
+        size={20}
+        onPress={() => toggleReminder({
+          ...bus,
+          ServiceNo: bus.ServiceNo,
+          StopDescription: selectedStop?.Description || '',
+        })}
+        style={{ marginTop: 4 }}
+      />
 
-        {bus.Feature === 'WAB' && (
-          <Text style={[styles.access, { color: textColor }]}>♿</Text>
-        )}
-      </View>
-    );
+      {/* ... any other elements like the load bar ... */}
+    </View>
+  );
 
-    return isClickable ? (
-      <TouchableOpacity onPress={onPress}>{content}</TouchableOpacity>
-    ) : content;
-  };
+  return isClickable ? (
+    <TouchableOpacity onPress={onPress}>{content}</TouchableOpacity>
+  ) : content;
+};
+
 
 const BusServiceCard = memo(({ service, onSelect, onViewRoute, textColor, expandedCardColor, serviceHeaderColor, serviceTextColor, darkMode }) => (
   <View style={[styles.busCardGroup, { backgroundColor : expandedCardColor }]}>
@@ -660,10 +593,10 @@ const closeRouteView = () => {
     setRouteCoords([]);
     setViewingService(null);
 
-    setSelectedStop(null); // ✅ Reset selected stop
+    setSelectedStop(null); // Reset selected stop
 
     setTimeout(() => {
-      setShouldScrollToSelectedStop(false); // ✅ skip scroll trigger
+      setShouldScrollToSelectedStop(false); //skip scroll trigger
     }, 200);
   });
 };
@@ -840,7 +773,7 @@ const fetchArrivalsForNearbyStops = async (stops) => {
       const data = await res.json();
       return { code: stop.BusStopCode, data: data.Services || [] };
     } catch (err) {
-      console.warn(`❌ Failed for ${stop.BusStopCode}`, err);
+      console.warn(`Failed for ${stop.BusStopCode}`, err);
       return { code: stop.BusStopCode, data: [] };
     }
   });
@@ -877,13 +810,13 @@ const markerRefs = useRef({});
 // ✅ View route and draw curved line if GeoJSON available
 
 const handleViewRoute = async (serviceNo) => {
-  console.log("🧭 Viewing route for:", serviceNo);
+  console.log("Viewing route for:", serviceNo);
   setViewingRoute(true);
   setShowNearbyPins(false);
 
-  // ✅ Use the cached fetchBusRoute (same as your working top code)
+  // Use the cached fetchBusRoute (same as your working top code)
   const fetchedStops = await fetchBusRoute(serviceNo);
-  console.log("📦 Raw route stops:", fetchedStops.length, "stops");
+  console.log("Raw route stops:", fetchedStops.length, "stops");
 
   if (!fetchedStops || fetchedStops.length === 0) {
     setRouteStops([]);
@@ -899,8 +832,8 @@ const handleViewRoute = async (serviceNo) => {
     grouped[key].push(r);
   }
 
-  // Debug: Show what routes we found
-  console.log("📊 Grouped routes:", Object.keys(grouped));
+
+  console.log("Grouped routes:", Object.keys(grouped));
   for (const [key, stops] of Object.entries(grouped)) {
     console.log(`  Route ${key}: ${stops.length} stops`);
   }
@@ -919,14 +852,14 @@ const handleViewRoute = async (serviceNo) => {
     for (const [key, stops] of Object.entries(grouped)) {
       if (stops.some(s => s.BusStopCode === selectedStop.BusStopCode)) {
         bestRoute = stops;
-        console.log(`🎯 Using route with selected stop: ${key}`);
+        console.log(`Using route with selected stop: ${key}`);
         break;
       }
     }
   }
 
   if (!bestRoute) {
-    console.log("❌ No suitable route found");
+    console.log("No suitable route found");
     setRouteStops([]);
     setRouteCoords([]);
     return;
@@ -934,7 +867,7 @@ const handleViewRoute = async (serviceNo) => {
 
   const sortedRoute = bestRoute.sort((a, b) => a.StopSequence - b.StopSequence);
   
-  // ✅ Load GeoJSON (same as your working top code)
+  // Load GeoJSON (same as your working top code)
 const routeGeo = await loadRouteGeoJSON();
 
 
@@ -944,7 +877,7 @@ const routeGeo = await loadRouteGeoJSON();
     totalFeatures: routeGeo?.features?.length || 0,
   });
 
-  // ✅ Optimized stop mapping (from your bottom code)
+  // Optimized stop mapping (from your bottom code)
   const stopMap = new Map(busStops.map(s => [s.BusStopCode, s]));
   const validStops = sortedRoute
     .map((r) => {
@@ -960,15 +893,15 @@ const routeGeo = await loadRouteGeoJSON();
     })
     .filter(Boolean);
 
-  console.log(`✅ Setting ${validStops.length} valid stops for route ${serviceNo}`);
+  console.log(`Setting ${validStops.length} valid stops for route ${serviceNo}`);
   setRouteStops(validStops);
 
-  // ✅ Find matching GeoJSON feature (same as your working top code)
+  // Find matching GeoJSON feature (same as your working top code)
 const dir = bestRoute[0]?.Direction;
 const origin = bestRoute[0]?.OriginCode;
 const destination = bestRoute[0]?.DestinationCode;
 
-console.log("🔎 Matching against GeoJSON using:", {
+console.log("Matching against GeoJSON using:", {
   serviceNo,
   direction: dir,
   origin,
@@ -977,10 +910,10 @@ console.log("🔎 Matching against GeoJSON using:", {
 
 
 // Also check what direction you're actually looking for
-console.log("🎯 Target direction:", dir, typeof dir);
+console.log("Target direction:", dir, typeof dir);
 
 const routeFeatures = routeGeo?.features?.filter(f => f.properties.ServiceNo === serviceNo);
-console.log(`🚌 Route ${serviceNo} features found:`, routeFeatures?.length);
+console.log(`Route ${serviceNo} features found:`, routeFeatures?.length);
 
 
 let geoFeature = null;
@@ -998,9 +931,9 @@ if (routeFeatures && routeFeatures.length > 0) {
       return currentLength > bestLength ? current : best;
     }, null);
     
-    console.log(`✅ Using Direction ${geoFeature?.properties.Direction}, Pattern ${geoFeature?.properties.pattern} with ${geoFeature?.geometry?.coordinates?.length} coordinates`);
+    console.log(`Using Direction ${geoFeature?.properties.Direction}, Pattern ${geoFeature?.properties.pattern} with ${geoFeature?.geometry?.coordinates?.length} coordinates`);
   } else {
-    console.log(`✅ Found exact Direction ${dir} match`);
+    console.log(`Found exact Direction ${dir} match`);
   }
 }
 
@@ -1013,10 +946,10 @@ if (geoFeature && geoFeature.geometry?.coordinates) {
   // If we're using opposite direction data, reverse the coordinates
   if (geoFeature.properties.Direction != dir) {
     curvedCoords = curvedCoords.reverse();
-    console.log("🔄 Reversed route coordinates for opposite direction");
+    console.log("Reversed route coordinates for opposite direction");
   }
   
-  console.log("🌀 Using GeoJSON curved route:", curvedCoords.length, "points");
+  console.log("Using GeoJSON curved route:", curvedCoords.length, "points");
   setRouteCoords(curvedCoords);
   
   setTimeout(() => {
@@ -1026,7 +959,7 @@ if (geoFeature && geoFeature.geometry?.coordinates) {
     });
   }, 500);
 } else {
-  console.log("⚠️ No GeoJSON found, using straight lines");
+  console.log("No GeoJSON found, using straight lines");
   const fallbackCoords = validStops.map((s) => ({
     latitude: parseFloat(s.Latitude),
     longitude: parseFloat(s.Longitude),
@@ -1048,7 +981,7 @@ useEffect(() => {
   console.log("🧭 routeCoords:", routeCoords);
 }, [routeStops]);
 
-//Highlight selected stop from Flatlist for routes
+
 //Highlight selected stop from Flatlist for routes
 const handleSelectStopFromMap = (stop, index) => {
   // 1. Animate camera first
@@ -1506,7 +1439,7 @@ useEffect(() => {
   }, 30000);
 
   return () => clearInterval(interval);
-}, [selectedStop, viewingService]); // ✅ Add viewingService
+}, [selectedStop, viewingService]); // Add viewingService
 
 
 const STOPS_JSON_URL = "https://raw.githubusercontent.com/Jesmond23/sg-bus-data/main/bus_stops.json";
@@ -1563,7 +1496,7 @@ const arrivalCache = {}; // BusStopCode → { data, timestamp }
 
 const fetchArrivalForStop = async (stop, preventLoading = false) => {
   if (!stop || !stop.BusStopCode || !stop.Description) {
-    console.error('❌ Invalid stop provided:', stop);
+    console.error('Invalid stop provided:', stop);
     setError('Invalid stop selected');
     setLoading(false);
     return;
@@ -1575,10 +1508,10 @@ if (
 ) {
   setLoading(true);
 }
-  // ✅ MOCK DATA SHORT-CIRCUIT
+  // MOCK DATA SHORT-CIRCUIT
   if (USE_MOCK_DATA) {
-    console.log('🧪 Using mock data for testing...');
-    console.log("✅ MOCK ARRIVAL triggered with:", stop.Description);
+    console.log('Using mock data for testing...');
+    console.log("MOCK ARRIVAL triggered with:", stop.Description);
 
     const mockData = [
       {
@@ -1620,7 +1553,7 @@ if (
     return;
   }
 
-  // ✅ CACHE CHECK
+  // CACHE CHECK
   const cached = arrivalCache[stop.BusStopCode];
   const now = Date.now();
 
@@ -1649,7 +1582,7 @@ if (
     const arrivalData = await arrivalResponse.json();
     const services = arrivalData.Services || [];
 
-    console.log("📊 API services received:", services.length);
+    console.log("API services received:", services.length);
 
     // Save to cache
     arrivalCache[stop.BusStopCode] = {
@@ -2044,7 +1977,7 @@ onContentSizeChange={() => {
     );
 
     if (index !== -1) {
-      handleSelectStop(selectedStop); // ✅ Expand first
+      handleSelectStop(selectedStop); //Expand first
 
       setTimeout(() => {
         // ✅ Double-check ref still exists
@@ -2075,8 +2008,8 @@ onContentSizeChange={() => {
 
       
   const rowColor = highlightedStopCode === item.BusStopCode
-  ? (darkMode ? '#392c4b' : '#d1e7ff') // ✅ dark/light mode highlight
-  : (darkMode ? '#1c1c1e' : '#f5f5f5'); // ✅ base row colors
+  ? (darkMode ? '#392c4b' : '#d1e7ff') // dark/light mode highlight
+  : (darkMode ? '#1c1c1e' : '#f5f5f5'); // base row colors
 
 
 const textColor = darkMode ? 'white' : 'black';
@@ -2132,7 +2065,7 @@ backgroundColor: rowColor,
        {item.Description} ({item.BusStopCode})
     </Text>
   </TouchableOpacity>
- <TouchableOpacity
+ {/* <TouchableOpacity
       style={{
         position: 'absolute',
         top: 100,
@@ -2147,7 +2080,7 @@ backgroundColor: rowColor,
       <Text style={{ color: 'white', fontWeight: 'bold' }}>
         TEST NOTIFICATION
       </Text>
-    </TouchableOpacity>
+    </TouchableOpacity> */}
   {/* ❤️ Favorite button with bounce animation */}
   {(() => {
     // Init per-stop animation ref
@@ -2236,10 +2169,10 @@ backgroundColor: rowColor,
    {...panResponder.panHandlers}
    style={{
     position: 'absolute',
-    top: slideAnim, // ⬅️ animate from bottom
+    top: slideAnim, // animate from bottom
     left: 0,
     right: 0,
-    height: screenHeight * 0.6,
+    height: screenHeight * 0.6, // visible height when open
     backgroundColor: darkMode ? '#2d1e25' : 'white',
     borderTopLeftRadius: 16,
     borderTopRightRadius: 16,
@@ -2276,10 +2209,10 @@ backgroundColor: rowColor,
       onSelectStop={onSelectStopFromList}
       flatListRef={routeListRef}
       filteredStops={filteredStops}
-  filteredServices={filteredServices}
-  handleSelectService={handleSelectService}
-  textColor={textColor}
-  darkMode={darkMode}
+      filteredServices={filteredServices}
+      handleSelectService={handleSelectService}
+      textColor={textColor}
+      darkMode={darkMode}
     />
   </Animated.View>
 )}
